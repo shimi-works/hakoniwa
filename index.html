@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>はこにわ ― 集中が、街になる</title>
+<meta name="description" content="ポモドーロで集中するたびに、箱庭の街に建物が1軒建つスタディタイマー。">
+<link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M16 3 29 10.5v11L16 29 3 21.5v-11Z" fill="%23171c24"/><path d="M16 8 24 12.5v7L16 24l-8-4.5v-7Z" fill="%235b9dff"/><path d="M16 8v16l8-4.5v-7Z" fill="%23103058" fill-opacity=".55"/></svg>'>
+<style>
+  :root{
+    --bg:#0e1116; --bg2:#12161c; --card:#171c24; --card2:#1c222b; --line:#28303b;
+    --fg:#eaf0f7; --muted:#96a3b4; --accent:#5b9dff; --accent2:#7bd88f; --chip:#232b35;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 14px 34px rgba(0,0,0,.34);
+    --jp:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif;
+  }
+  @media (prefers-color-scheme: light){
+    :root{
+      --bg:#f4f1ea; --bg2:#efeadf; --card:#ffffff; --card2:#faf8f2; --line:#e4dccc;
+      --fg:#24211b; --muted:#6d6555; --accent:#2e6fb0; --accent2:#3f6b4c; --chip:#f0ebe0;
+      --shadow:0 1px 2px rgba(60,45,30,.05),0 12px 30px rgba(60,45,30,.08);
+    }
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:
+      radial-gradient(1100px 520px at 80% -10%, rgba(91,157,255,.13), transparent 60%),
+      radial-gradient(800px 480px at 0% 108%, rgba(123,216,143,.09), transparent 55%),
+      var(--bg);
+    color:var(--fg);font-family:var(--jp);overflow:hidden;
+    -webkit-font-smoothing:antialiased;user-select:none;
+  }
+  .ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block}
+  .ic .fillc{fill:currentColor;stroke:none}
+
+  #city{position:fixed;inset:0;display:block}
+
+  /* ヘッダー */
+  header{position:fixed;top:0;left:0;right:0;display:flex;align-items:flex-start;
+    justify-content:space-between;padding:20px 22px;pointer-events:none;z-index:5}
+  .brand h1{font-size:19px;font-weight:800;letter-spacing:.01em}
+  .brand .tag{font-size:12px;color:var(--muted);margin-top:2px}
+  .hbtns{display:flex;gap:8px;pointer-events:auto}
+  .iconbtn{width:38px;height:38px;border-radius:11px;border:1px solid var(--line);
+    background:var(--card);color:var(--muted);display:flex;align-items:center;justify-content:center;
+    cursor:pointer;transition:color .15s ease,border-color .15s ease;box-shadow:var(--shadow)}
+  .iconbtn:hover{color:var(--fg);border-color:var(--accent)}
+  .iconbtn[aria-pressed="false"]{opacity:.45}
+  .iconbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+  /* タイマーパネル */
+  #panel{position:fixed;left:50%;bottom:max(18px, env(safe-area-inset-bottom));transform:translateX(-50%);
+    width:min(430px, calc(100vw - 24px));background:var(--card);border:1px solid var(--line);
+    border-radius:18px;box-shadow:var(--shadow);padding:16px 18px 14px;z-index:5}
+  .mode-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}
+  .mode{font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:600}
+  .mode b{color:var(--accent);letter-spacing:.12em}
+  .mode.break b{color:var(--accent2)}
+  .dots{display:flex;gap:5px}
+  .dots i{width:7px;height:7px;border-radius:50%;background:var(--chip);border:1px solid var(--line)}
+  .dots i.on{background:var(--accent);border-color:transparent}
+  .time-row{display:flex;align-items:center;gap:14px;margin-top:6px}
+  #clock{font-size:54px;font-weight:800;letter-spacing:.02em;font-variant-numeric:tabular-nums;line-height:1;flex:1}
+  .ctrl{display:flex;align-items:center;gap:8px}
+  #startBtn{width:60px;height:60px;border-radius:50%;border:none;cursor:pointer;color:#08111f;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow);
+    transition:transform .15s ease}
+  #startBtn:hover{transform:scale(1.05)}
+  #startBtn:active{transform:scale(.97)}
+  #startBtn .ic{width:24px;height:24px;stroke-width:2}
+  #startBtn:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+  .subbtn{width:38px;height:38px;border-radius:11px;border:1px solid var(--line);background:var(--card2);
+    color:var(--muted);display:flex;align-items:center;justify-content:center;cursor:pointer;
+    transition:color .15s ease,border-color .15s ease}
+  .subbtn:hover{color:var(--fg);border-color:var(--accent)}
+  .subbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .stat-row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center}
+  .chip{font-size:12px;color:var(--muted);background:var(--chip);border:1px solid var(--line);
+    border-radius:20px;padding:3px 11px;display:flex;align-items:center;gap:6px}
+  .chip b{color:var(--fg);font-weight:700;font-variant-numeric:tabular-nums}
+  .chip .ic{width:13px;height:13px}
+  #skipBtn{margin-left:auto;font-size:12px;color:var(--muted);background:none;border:none;cursor:pointer;
+    text-decoration:underline;text-underline-offset:3px;font-family:var(--jp);display:none}
+  #skipBtn:hover{color:var(--fg)}
+
+  /* 空状態ヒント */
+  #hint{position:fixed;left:50%;top:44%;transform:translate(-50%,-50%);text-align:center;z-index:4;
+    color:var(--muted);font-size:13.5px;line-height:1.9;pointer-events:none;
+    transition:opacity .3s ease}
+  #hint.hidden{opacity:0}
+  #hint .big{font-size:16px;font-weight:700;color:var(--fg)}
+
+  /* トースト（建った通知） */
+  #toast{position:fixed;left:50%;top:18%;transform:translate(-50%,-8px);z-index:6;
+    background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 16px;
+    font-size:13px;box-shadow:var(--shadow);opacity:0;transition:opacity .25s ease,transform .25s ease;
+    display:flex;align-items:center;gap:8px;pointer-events:none}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  #toast .ic{width:15px;height:15px;color:var(--accent2)}
+
+  /* 設定シート */
+  #overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9;opacity:0;pointer-events:none;
+    transition:opacity .2s ease}
+  #overlay.open{opacity:1;pointer-events:auto}
+  #sheet{position:fixed;left:50%;top:50%;transform:translate(-50%,-48%) scale(.98);z-index:10;
+    width:min(400px, calc(100vw - 32px));background:var(--card);border:1px solid var(--line);
+    border-radius:18px;box-shadow:var(--shadow);padding:20px 22px;opacity:0;pointer-events:none;
+    transition:opacity .2s ease,transform .2s ease}
+  #sheet.open{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
+  #sheet h2{font-size:15px;font-weight:800;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between}
+  #sheet h2 button{border:none;background:none;color:var(--muted);cursor:pointer;padding:4px}
+  #sheet h2 button:hover{color:var(--fg)}
+  .srow{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}
+  .srow .lbl{font-size:13.5px}
+  .srow .lbl small{display:block;color:var(--muted);font-size:11.5px;margin-top:1px}
+  .stepper{display:flex;align-items:center;gap:10px}
+  .stepper button{width:30px;height:30px;border-radius:9px;border:1px solid var(--line);background:var(--card2);
+    color:var(--fg);cursor:pointer;display:flex;align-items:center;justify-content:center}
+  .stepper button:hover{border-color:var(--accent)}
+  .stepper b{min-width:52px;text-align:center;font-variant-numeric:tabular-nums;font-size:14px}
+  .toggle{width:44px;height:24px;border-radius:20px;border:1px solid var(--line);background:var(--chip);
+    position:relative;cursor:pointer;transition:background .15s ease}
+  .toggle::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;
+    background:var(--muted);transition:transform .15s ease,background .15s ease}
+  .toggle[aria-checked="true"]{background:var(--accent)}
+  .toggle[aria-checked="true"]::after{transform:translateX(20px);background:#fff}
+  #resetCity{margin-top:14px;width:100%;padding:9px;border-radius:11px;border:1px solid var(--line);
+    background:var(--card2);color:var(--muted);font-size:12.5px;cursor:pointer;font-family:var(--jp);
+    transition:color .15s ease,border-color .15s ease}
+  #resetCity:hover{color:var(--fg)}
+  #resetCity.arm{border-color:#b05a5a;color:#d98a8a}
+  #sheet .note{font-size:11px;color:var(--muted);margin-top:10px;line-height:1.7}
+
+  footer{position:fixed;right:14px;bottom:10px;font-size:11px;color:var(--muted);opacity:.7;z-index:4}
+
+  @media (max-height:560px){ #hint{display:none} }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="ic-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6L19 12 8 5.2Z"/></symbol>
+    <symbol id="ic-pause" viewBox="0 0 24 24"><path d="M9 5.5v13M15 5.5v13"/></symbol>
+    <symbol id="ic-refresh" viewBox="0 0 24 24"><path d="M21 4.5V10h-5.5M3 19.5V14h5.5"/><path d="M4.3 9.5a8 8 0 0 1 13.2-3L21 10M19.7 14.5a8 8 0 0 1-13.2 3L3 14"/></symbol>
+    <symbol id="ic-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.1"/><path d="M12 3v2.4M12 18.6V21M21 12h-2.4M5.4 12H3M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7M18.4 18.4l-1.7-1.7M7.3 7.3 5.6 5.6"/></symbol>
+    <symbol id="ic-volume" viewBox="0 0 24 24"><path d="M4 9.5h3L12 5v14l-5-4.5H4v-5Z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.8a8 8 0 0 1 0 10.4"/></symbol>
+    <symbol id="ic-flame" viewBox="0 0 24 24"><path d="M12 3c.9 2.8-1.3 3.9-1.3 6.2 0 1 .6 1.7 1.3 1.7s1.3-.7 1.3-1.7c1 .8 2.2 2.4 2.2 4.4a5.5 5.5 0 0 1-11 0c0-2.7 1.9-4.4 3-5.9C8.7 6.3 9 4.5 9 3c1 .6 2.4 1.8 3 3.5.5-1.3.4-2.6 0-3.5Z"/></symbol>
+    <symbol id="ic-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="ic-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="ic-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="ic-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="ic-home" viewBox="0 0 24 24"><path d="M4.5 10.5 12 4l7.5 6.5V19a1 1 0 0 1-1 1h-4.5v-6h-4v6H5.5a1 1 0 0 1-1-1v-8.5Z"/></symbol>
+    <symbol id="ic-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.3V12l3.2 2"/></symbol>
+  </defs>
+</svg>
+
+<canvas id="city"></canvas>
+
+<header>
+  <div class="brand">
+    <h1>はこにわ</h1>
+    <div class="tag">集中が、街になる。</div>
+  </div>
+  <div class="hbtns">
+    <button class="iconbtn" id="soundBtn" aria-pressed="true" title="チャイム オン/オフ" aria-label="チャイムのオン・オフ"><svg class="ic"><use href="#ic-volume"/></svg></button>
+    <button class="iconbtn" id="settingsBtn" title="設定" aria-label="設定を開く"><svg class="ic"><use href="#ic-settings"/></svg></button>
+  </div>
+</header>
+
+<div id="hint">
+  <div class="big">まだ更地です。</div>
+  スペースキーか下のボタンで集中をはじめると、<br>1本ごとに建物が1軒建っていきます。
+</div>
+
+<div id="toast"><svg class="ic"><use href="#ic-check"/></svg><span id="toastMsg"></span></div>
+
+<div id="panel">
+  <div class="mode-row">
+    <div class="mode" id="modeLabel"><b>集中</b></div>
+    <div class="dots" id="dots" title="4本で1セット。4本目は特別な建物"><i></i><i></i><i></i><i></i></div>
+  </div>
+  <div class="time-row">
+    <div id="clock">25:00</div>
+    <div class="ctrl">
+      <button class="subbtn" id="resetBtn" title="リセット" aria-label="タイマーをリセット"><svg class="ic"><use href="#ic-refresh"/></svg></button>
+      <button id="startBtn" title="開始 / 一時停止（Space）" aria-label="開始・一時停止"><svg class="ic"><use href="#ic-play" id="startIcon"/></svg></button>
+    </div>
+  </div>
+  <div class="stat-row">
+    <span class="chip" title="今日の集中本数"><svg class="ic"><use href="#ic-clock"/></svg>今日 <b id="stToday">0</b>本</span>
+    <span class="chip" title="街の建物数"><svg class="ic"><use href="#ic-home"/></svg>街 <b id="stTotal">0</b>軒</span>
+    <span class="chip" title="連続日数"><svg class="ic"><use href="#ic-flame"/></svg>連続 <b id="stStreak">0</b>日</span>
+    <button id="skipBtn">休憩をスキップ</button>
+  </div>
+</div>
+
+<div id="overlay"></div>
+<div id="sheet" role="dialog" aria-modal="true" aria-label="設定">
+  <h2>設定 <button id="closeSheet" aria-label="閉じる"><svg class="ic"><use href="#ic-close"/></svg></button></h2>
+  <div class="srow" style="border-top:none">
+    <div class="lbl">集中時間<small>1本の長さ</small></div>
+    <div class="stepper">
+      <button id="focusMinus" aria-label="集中時間を減らす"><svg class="ic"><use href="#ic-minus"/></svg></button>
+      <b id="focusVal">25分</b>
+      <button id="focusPlus" aria-label="集中時間を増やす"><svg class="ic"><use href="#ic-plus"/></svg></button>
+    </div>
+  </div>
+  <div class="srow">
+    <div class="lbl">休憩時間<small>完走すると木が生えます</small></div>
+    <div class="stepper">
+      <button id="breakMinus" aria-label="休憩時間を減らす"><svg class="ic"><use href="#ic-minus"/></svg></button>
+      <b id="breakVal">5分</b>
+      <button id="breakPlus" aria-label="休憩時間を増やす"><svg class="ic"><use href="#ic-plus"/></svg></button>
+    </div>
+  </div>
+  <div class="srow">
+    <div class="lbl">チャイム<small>タイマー終了時の音</small></div>
+    <div class="toggle" id="soundToggle" role="switch" aria-checked="true" tabindex="0"></div>
+  </div>
+  <button id="resetCity">街を更地に戻す</button>
+  <div class="note">データはこの端末のブラウザにだけ保存されます。タイマーは実時間基準なので、タブを閉じていても進みます。</div>
+</div>
+
+<footer>しみ / shimi-works</footer>
+
+<script>
+"use strict";
+(function(){
+
+/* ---------- 定数 ---------- */
+const LS_KEY = "hakoniwa.v1";
+const DEV = /[#?&]dev\b/.test(location.href);    // 検証用: 集中6秒/休憩3秒（UIには出さない）
+const TILE_W = 64, TILE_H = 32;                  // アイソメタイル(2:1)
+const SET_SIZE = 4;                              // 4本で1セット→タワー
+const TICK_MS = 250;
+const FOCUS_RANGE = [5, 90], BREAK_RANGE = [1, 30];
+
+/* ---------- 状態 ---------- */
+const defaults = () => ({
+  city: [],                                      // {k:種別, s:シード, d:"YYYY-MM-DD"}
+  stats: { byDay: {}, total: 0 },
+  timer: null,
+  settings: { focusMin: 25, breakMin: 5, sound: true }
+});
+let store = load();
+
+function load(){
+  try{
+    const raw = localStorage.getItem(LS_KEY);
+    if(!raw) return defaults();
+    const d = defaults(), s = JSON.parse(raw);
+    // 欠けたキーは既定値で補う（将来のスキーマ追加に耐える）
+    return {
+      city: Array.isArray(s.city) ? s.city : d.city,
+      stats: Object.assign(d.stats, s.stats),
+      timer: s.timer || null,
+      settings: Object.assign(d.settings, s.settings)
+    };
+  }catch(e){ return defaults(); }
+}
+function save(){
+  store.timer = { mode: T.mode, running: T.running, endAt: T.endAt, remainMs: T.remainMs };
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(store)); }catch(e){ /* プライベートモード等では保存なしで動く */ }
+}
+
+const todayKey = (t) => {
+  const d = t ? new Date(t) : new Date();
+  return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+};
+
+/* ---------- タイマー（実時間endAt基準の状態機械） ---------- */
+const durMs = (mode) => {
+  if(DEV) return mode === "focus" ? 6000 : 3000;
+  return (mode === "focus" ? store.settings.focusMin : store.settings.breakMin) * 60000;
+};
+const T = { mode: "focus", running: false, endAt: null, remainMs: durMs("focus") };
+let tickId = null;
+
+function start(){
+  if(T.running) return;
+  T.endAt = Date.now() + T.remainMs;
+  T.running = true;
+  ensureTick(); unlockAudio(); save(); render();
+}
+function pause(){
+  if(!T.running) return;
+  T.remainMs = Math.max(0, T.endAt - Date.now());
+  T.running = false; T.endAt = null;
+  save(); render();
+}
+function resetTimer(){
+  T.running = false; T.endAt = null; T.remainMs = durMs(T.mode);
+  save(); render();
+}
+function ensureTick(){
+  if(tickId) return;
+  tickId = setInterval(() => {
+    if(!T.running) return;
+    if(Date.now() >= T.endAt) complete(T.endAt);
+    render();
+  }, TICK_MS);
+}
+function complete(at){
+  if(T.mode === "focus"){
+    awardBuilding(at);
+    T.mode = "break"; T.remainMs = durMs("break");
+    T.endAt = at + T.remainMs; T.running = true;   // 休憩は自動で始まる
+    chime("focus");
+  }else{
+    awardTree(at);
+    T.mode = "focus"; T.remainMs = durMs("focus");
+    T.running = false; T.endAt = null;              // 次の集中は自分で始める
+    chime("break");
+  }
+  save(); render();
+}
+function skipBreak(){
+  if(T.mode !== "break") return;
+  T.mode = "focus"; T.remainMs = durMs("focus");    // スキップは完走ではないので木は生えない
+  T.running = false; T.endAt = null;
+  save(); render();
+}
+// リロード復元: 動作中だったら実時間で追いつく（不在中の完了も成立させる）
+function restoreTimer(){
+  const t = store.timer;
+  if(!t) return;
+  T.mode = (t.mode === "break") ? "break" : "focus";
+  T.remainMs = (typeof t.remainMs === "number") ? t.remainMs : durMs(T.mode);
+  T.running = !!t.running; T.endAt = t.endAt || null;
+  if(T.running && T.endAt){
+    let guard = 0;
+    while(T.running && T.endAt <= Date.now() && guard++ < 3) complete(T.endAt);
+    if(T.running) ensureTick();
+  }else{
+    T.running = false; T.endAt = null;
+  }
+}
+
+/* ---------- 街（報酬付与） ---------- */
+function awardBuilding(at){
+  const day = todayKey(at);
+  store.stats.byDay[day] = (store.stats.byDay[day] || 0) + 1;
+  store.stats.total++;
+  const nth = store.stats.total;
+  let kind;
+  if(nth % SET_SIZE === 0) kind = "tower";          // セット完走のご褒美
+  else{
+    const r = Math.random();
+    kind = r < .45 ? "house" : r < .75 ? "shop" : "office";
+  }
+  store.city.push({ k: kind, s: (Math.random()*1e9)|0, d: day });
+  spawnAnim(store.city.length - 1);
+  toast(kind === "tower" ? "1セット完走。タワーが建ちました" : "おつかれさまです。1軒建ちました");
+}
+function awardTree(at){
+  store.city.push({ k: "tree", s: (Math.random()*1e9)|0, d: todayKey(at) });
+  spawnAnim(store.city.length - 1);
+  toast("休憩も完走。木が生えました");
+}
+function streak(){
+  const byDay = store.stats.byDay;
+  const d = new Date();
+  if(!byDay[todayKey(d)]) d.setDate(d.getDate() - 1);   // 今日まだ0本でも昨日までの連続は生きている
+  let n = 0;
+  while(byDay[todayKey(d)]){ n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+
+/* ---------- スパイラル配置 ---------- */
+// 中心(0,0)から時計回りに広がる正方スパイラル。cityの配列indexがそのまま座標になる
+const spiral = { cells: [{x:0, y:0}], x: 0, y: 0, leg: 1, dir: 0, step: 0 };
+const SPIRAL_DX = [1, 0, -1, 0], SPIRAL_DY = [0, 1, 0, -1];
+function spiralCell(i){
+  while(spiral.cells.length <= i){
+    spiral.x += SPIRAL_DX[spiral.dir]; spiral.y += SPIRAL_DY[spiral.dir]; spiral.step++;
+    if(spiral.step === spiral.leg){
+      spiral.step = 0; spiral.dir = (spiral.dir + 1) % 4;
+      if(spiral.dir % 2 === 0) spiral.leg++;
+    }
+    spiral.cells.push({x: spiral.x, y: spiral.y});
+  }
+  return spiral.cells[i];
+}
+
+/* ---------- 描画 ---------- */
+const canvas = document.getElementById("city");
+const ctx = canvas.getContext("2d");
+let DPR = 1, CW = 0, CH = 0;
+const anims = new Map();   // cityIndex -> spawn開始時刻
+let rafId = null;
+
+function resize(){
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  CW = window.innerWidth; CH = window.innerHeight;
+  canvas.width = CW * DPR; canvas.height = CH * DPR;
+  canvas.style.width = CW + "px"; canvas.style.height = CH + "px";
+  draw();
+}
+
+function mulberry32(a){
+  return function(){
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const isLight = () => window.matchMedia("(prefers-color-scheme: light)").matches;
+const hsl = (h, s, l, a) => "hsla(" + h + "," + s + "%," + l + "%," + (a === undefined ? 1 : a) + ")";
+
+// 壁の色相候補（落ち着いたトーンのみ・ブランド準拠）
+const WALL_HUES = [ {h:212, s:26}, {h:38, s:26}, {h:152, s:16}, {h:218, s:9} ];
+const ROOF_COLS = [ {h:215, s:38, l:38}, {h:140, s:26, l:34}, {h:16, s:32, l:42}, {h:218, s:14, l:26} ];
+
+function easeOutBack(t){ const c = 1.70158; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }
+
+function isoPt(gx, gy, cam){
+  return { x: cam.x + (gx - gy) * (TILE_W / 2) * cam.k,
+           y: cam.y + (gx + gy) * (TILE_H / 2) * cam.k };
+}
+function diamond(c, hw, hh){
+  ctx.beginPath();
+  ctx.moveTo(c.x, c.y - hh); ctx.lineTo(c.x + hw, c.y);
+  ctx.lineTo(c.x, c.y + hh); ctx.lineTo(c.x - hw, c.y);
+  ctx.closePath();
+}
+function poly(pts){
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for(let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.closePath();
+}
+
+function draw(now){
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, CW, CH);
+  const light = isLight();
+  const n = store.city.length;
+
+  // 使用済みセル範囲から地面サイズとカメラを決める
+  let r = 1;
+  for(let i = 0; i < n; i++){
+    const c = spiralCell(i);
+    r = Math.max(r, Math.abs(c.x), Math.abs(c.y));
+  }
+  r += 1; // 余白リング
+  const needW = (2*r + 2.5) * TILE_W, needH = (2*r + 2.5) * TILE_H + 160;
+  const k = Math.max(.35, Math.min(1.15, Math.min(CW / needW, (CH - 120) / needH)));
+  const cam = { x: CW / 2, y: CH / 2 - 40 * k, k };
+
+  // 地面プレート（Chebyshev正方形をタイルで敷く）
+  const hw = TILE_W / 2 * k, hh = TILE_H / 2 * k;
+  // プレートの縁（厚みのある島に見せる土の断面）
+  const S = isoPt(r + .5, r + .5, cam), E = isoPt(r + .5, -r - .5, cam), W2 = isoPt(-r - .5, r + .5, cam);
+  const depth = 14 * k;
+  poly([{x:W2.x, y:W2.y}, {x:S.x, y:S.y}, {x:S.x, y:S.y + depth}, {x:W2.x, y:W2.y + depth}]);
+  ctx.fillStyle = light ? hsl(32, 24, 62) : hsl(220, 16, 10); ctx.fill();
+  poly([{x:S.x, y:S.y}, {x:E.x, y:E.y}, {x:E.x, y:E.y + depth}, {x:S.x, y:S.y + depth}]);
+  ctx.fillStyle = light ? hsl(32, 26, 54) : hsl(220, 18, 7); ctx.fill();
+
+  for(let gy = -r; gy <= r; gy++){
+    for(let gx = -r; gx <= r; gx++){
+      const c = isoPt(gx, gy, cam);
+      const rr = mulberry32(gx * 73856093 ^ gy * 19349663)();
+      const l0 = light ? 76 + rr * 5 : 15 + rr * 3.5;
+      diamond(c, hw, hh);
+      ctx.fillStyle = light ? hsl(95, 26, l0) : hsl(150, 15, l0);
+      ctx.fill();
+      ctx.strokeStyle = light ? "rgba(90,70,40,.08)" : "rgba(255,255,255,.045)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+
+  // 建物: 奥(x+y小)から手前へ
+  const order = [];
+  for(let i = 0; i < n; i++){ const c = spiralCell(i); order.push({ i, c, depth: c.x + c.y }); }
+  order.sort((a, b) => a.depth - b.depth || a.c.x - b.c.x);
+
+  let animating = false;
+  const tNow = now || performance.now();
+  for(const o of order){
+    let sc = 1;
+    if(anims.has(o.i)){
+      const t = (tNow - anims.get(o.i)) / 480;
+      if(t >= 1) anims.delete(o.i);
+      else { sc = Math.max(.02, easeOutBack(t)); animating = true; }
+    }
+    drawEntity(store.city[o.i], o.c, cam, sc, light);
+  }
+
+  if(animating && !rafId){
+    rafId = requestAnimationFrame((t) => { rafId = null; draw(t); });
+  }
+}
+
+function spawnAnim(idx){
+  anims.set(idx, performance.now());
+  draw();
+}
+
+function drawEntity(e, cell, cam, sc, light){
+  const c = isoPt(cell.x, cell.y, cam);
+  const rnd = mulberry32(e.s);
+  const k = cam.k;
+  if(e.k === "tree") return drawTree(c, k, sc, rnd, light);
+
+  const f = .74;                                   // タイルに対する建物の占有率
+  const hw = TILE_W / 2 * f * k, hh = TILE_H / 2 * f * k;
+  const wall = WALL_HUES[(rnd() * WALL_HUES.length) | 0];
+  const dl = light ? 8 : 0;                        // ライトテーマは全体的に明るく
+  let ht;                                          // 建物高さ(px, スケール前)
+  if(e.k === "house") ht = 22 + rnd() * 8;
+  else if(e.k === "shop") ht = 30 + rnd() * 10;
+  else if(e.k === "office") ht = 46 + rnd() * 16;
+  else ht = 84 + rnd() * 22;                       // tower
+  ht = ht * k * sc;
+
+  const gN = {x: c.x, y: c.y - hh}, gE = {x: c.x + hw, y: c.y}, gS = {x: c.x, y: c.y + hh}, gW = {x: c.x - hw, y: c.y};
+  const up = (p) => ({x: p.x, y: p.y - ht});
+  const tN = up(gN), tE = up(gE), tS = up(gS), tW = up(gW);
+
+  // 落ち影
+  diamond({x: c.x, y: c.y}, hw * 1.18, hh * 1.18);
+  ctx.fillStyle = light ? "rgba(80,60,30,.13)" : "rgba(0,0,0,.3)";
+  ctx.fill();
+
+  // 左面(W-S)・右面(S-E)・天面
+  poly([gW, gS, tS, tW]); ctx.fillStyle = hsl(wall.h, wall.s, 40 + dl); ctx.fill();
+  poly([gS, gE, tE, tS]); ctx.fillStyle = hsl(wall.h, wall.s, 30 + dl); ctx.fill();
+
+  if(e.k === "house"){
+    // 寄棟屋根（頂点1点）
+    const roof = ROOF_COLS[(rnd() * ROOF_COLS.length) | 0];
+    const apex = {x: c.x, y: c.y - ht - 13 * k * sc};
+    poly([tN, tE, tS, tW]); ctx.fillStyle = hsl(wall.h, wall.s, 52 + dl); ctx.fill();
+    poly([tW, tS, apex]); ctx.fillStyle = hsl(roof.h, roof.s, roof.l + 8 + dl); ctx.fill();
+    poly([tS, tE, apex]); ctx.fillStyle = hsl(roof.h, roof.s, roof.l + dl); ctx.fill();
+  }else{
+    poly([tN, tE, tS, tW]); ctx.fillStyle = hsl(wall.h, wall.s, 55 + dl); ctx.fill();
+  }
+
+  if(e.k === "shop"){
+    // 正面(右面)の上部に、面に沿ったひさしの帯
+    const roof = ROOF_COLS[(rnd() * ROOF_COLS.length) | 0];
+    const v0 = ht * .97, v1 = ht * .84;   // 屋根直下・窓と重ならない高さ
+    poly([
+      {x: gS.x, y: gS.y - v0}, {x: gE.x, y: gE.y - v0},
+      {x: gE.x, y: gE.y - v1}, {x: gS.x, y: gS.y - v1}
+    ]);
+    ctx.fillStyle = hsl(roof.h, roof.s + 6, roof.l + 14 + dl); ctx.fill();
+  }
+
+  // 窓（左右の面に格子。夜=ダークテーマではところどころ灯る）
+  drawWindows(gW, gS, ht, k, sc, rnd, light, e.k, -1);
+  drawWindows(gS, gE, ht, k, sc, rnd, light, e.k, +1);
+
+  if(e.k === "tower"){
+    // アンテナ
+    ctx.beginPath();
+    ctx.moveTo(c.x, c.y - ht - hh);
+    ctx.lineTo(c.x, c.y - ht - hh - 14 * k * sc);
+    ctx.strokeStyle = hsl(wall.h, wall.s, 62); ctx.lineWidth = Math.max(1, 1.5 * k); ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(c.x, c.y - ht - hh - 14 * k * sc, Math.max(1.2, 2 * k), 0, Math.PI * 2);
+    ctx.fillStyle = light ? hsl(212, 60, 46) : hsl(212, 90, 70); ctx.fill();
+  }
+}
+
+function drawWindows(A, B, ht, k, sc, rnd, light, kind, side){
+  // 面(A→B, 高さht)に沿った平行四辺形の窓
+  const rows = Math.max(1, Math.floor(ht / (14 * k)));
+  const cols = kind === "house" ? 1 : 2;
+  const litBase = light ? 0 : .5;                  // ダーク=夜の街。窓が灯る
+  for(let ry = 0; ry < rows; ry++){
+    for(let cx = 0; cx < cols; cx++){
+      const u0 = (cx + .5) / cols - .13, u1 = (cx + .5) / cols + .13;
+      const v0 = ht * (ry + .32) / rows, v1 = ht * (ry + .72) / rows;
+      const p = (u, v) => ({ x: A.x + (B.x - A.x) * u, y: A.y + (B.y - A.y) * u - v });
+      poly([p(u0, v0), p(u1, v0), p(u1, v1), p(u0, v1)]);
+      const lit = rnd() < litBase;
+      if(lit) ctx.fillStyle = "rgba(255,214,138," + (0.75 + rnd() * .2) + ")";
+      else ctx.fillStyle = light ? "rgba(40,50,70,.28)" : "rgba(10,14,22," + (side < 0 ? ".42" : ".55") + ")";
+      ctx.fill();
+    }
+  }
+}
+
+function drawTree(c, k, sc, rnd, light){
+  const h = (26 + rnd() * 10) * k * sc;
+  const w = (9 + rnd() * 3) * k * sc;
+  // 落ち影
+  ctx.beginPath();
+  ctx.ellipse(c.x, c.y, w * 1.5, w * .7, 0, 0, Math.PI * 2);
+  ctx.fillStyle = light ? "rgba(80,60,30,.12)" : "rgba(0,0,0,.28)"; ctx.fill();
+  // 幹
+  ctx.beginPath();
+  ctx.moveTo(c.x, c.y); ctx.lineTo(c.x, c.y - h * .35);
+  ctx.strokeStyle = light ? hsl(28, 30, 38) : hsl(28, 24, 24);
+  ctx.lineWidth = Math.max(1.5, 2.4 * k * sc); ctx.stroke();
+  // 低ポリの円錐（左右2面）
+  const g = 140 + rnd() * 16;
+  const apex = {x: c.x, y: c.y - h};
+  const bL = {x: c.x - w, y: c.y - h * .28}, bR = {x: c.x + w, y: c.y - h * .28}, bC = {x: c.x, y: c.y - h * .18};
+  poly([apex, bL, bC]); ctx.fillStyle = light ? hsl(g, 30, 44) : hsl(g, 26, 30); ctx.fill();
+  poly([apex, bC, bR]); ctx.fillStyle = light ? hsl(g, 32, 36) : hsl(g, 28, 22); ctx.fill();
+}
+
+/* ---------- チャイム（Web Audio合成） ---------- */
+let audio = null;
+function unlockAudio(){
+  if(audio || !store.settings.sound) return;
+  try{ audio = new (window.AudioContext || window.webkitAudioContext)(); }catch(e){ audio = null; }
+}
+function tone(freq, at, dur, gain){
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = "sine"; o.frequency.value = freq;
+  g.gain.setValueAtTime(0, at);
+  g.gain.linearRampToValueAtTime(gain, at + .015);
+  g.gain.exponentialRampToValueAtTime(.0001, at + dur);
+  o.connect(g); g.connect(audio.destination);
+  o.start(at); o.stop(at + dur + .05);
+}
+function chime(kind){
+  if(!store.settings.sound) return;
+  unlockAudio();
+  if(!audio) return;
+  if(audio.state === "suspended") audio.resume();
+  const t0 = audio.currentTime + .02;
+  if(kind === "focus"){ tone(659.3, t0, .7, .14); tone(880, t0 + .14, .9, .14); }
+  else{ tone(523.3, t0, .8, .1); }
+}
+
+/* ---------- UI ---------- */
+const $ = (id) => document.getElementById(id);
+const clockEl = $("clock"), modeEl = $("modeLabel"), startIcon = $("startIcon");
+const dotsEl = $("dots").children;
+let toastTid = null;
+
+function fmt(ms){
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+function render(){
+  const rem = T.running ? Math.max(0, T.endAt - Date.now()) : T.remainMs;
+  clockEl.textContent = fmt(rem);
+  document.title = (T.running ? "(" + fmt(rem) + ") " : "") + "はこにわ ― 集中が、街になる";
+  modeEl.innerHTML = T.mode === "focus" ? "<b>集中</b>" : "<b>休憩</b>";
+  modeEl.classList.toggle("break", T.mode === "break");
+  startIcon.setAttribute("href", T.running ? "#ic-pause" : "#ic-play");
+  $("skipBtn").style.display = T.mode === "break" ? "block" : "none";
+
+  const today = store.stats.byDay[todayKey()] || 0;
+  $("stToday").textContent = today;
+  $("stTotal").textContent = store.stats.total;
+  $("stStreak").textContent = streak();
+  for(let i = 0; i < SET_SIZE; i++) dotsEl[i].classList.toggle("on", i < (today % SET_SIZE || (today > 0 && today % SET_SIZE === 0 ? SET_SIZE : 0)));
+  $("hint").classList.toggle("hidden", store.city.length > 0 || T.running);
+}
+function toast(msg){
+  $("toastMsg").textContent = msg;
+  $("toast").classList.add("show");
+  clearTimeout(toastTid);
+  toastTid = setTimeout(() => $("toast").classList.remove("show"), 2800);
+}
+
+$("startBtn").addEventListener("click", () => T.running ? pause() : start());
+$("resetBtn").addEventListener("click", resetTimer);
+$("skipBtn").addEventListener("click", skipBreak);
+
+/* 設定シート */
+const sheet = $("sheet"), overlay = $("overlay");
+function openSheet(){ sheet.classList.add("open"); overlay.classList.add("open"); }
+function closeSheet(){ sheet.classList.remove("open"); overlay.classList.remove("open"); disarmReset(); }
+$("settingsBtn").addEventListener("click", openSheet);
+$("closeSheet").addEventListener("click", closeSheet);
+overlay.addEventListener("click", closeSheet);
+
+function renderSettings(){
+  $("focusVal").textContent = store.settings.focusMin + "分";
+  $("breakVal").textContent = store.settings.breakMin + "分";
+  const on = store.settings.sound;
+  $("soundToggle").setAttribute("aria-checked", on);
+  $("soundBtn").setAttribute("aria-pressed", on);
+}
+function bumpSetting(key, delta, range){
+  store.settings[key] = Math.min(range[1], Math.max(range[0], store.settings[key] + delta));
+  if(!T.running) T.remainMs = durMs(T.mode);       // 停止中なら新しい長さを即反映
+  save(); renderSettings(); render();
+}
+$("focusMinus").addEventListener("click", () => bumpSetting("focusMin", -5, FOCUS_RANGE));
+$("focusPlus").addEventListener("click", () => bumpSetting("focusMin", +5, FOCUS_RANGE));
+$("breakMinus").addEventListener("click", () => bumpSetting("breakMin", -1, BREAK_RANGE));
+$("breakPlus").addEventListener("click", () => bumpSetting("breakMin", +1, BREAK_RANGE));
+
+function toggleSound(){
+  store.settings.sound = !store.settings.sound;
+  save(); renderSettings();
+}
+$("soundBtn").addEventListener("click", toggleSound);
+$("soundToggle").addEventListener("click", toggleSound);
+$("soundToggle").addEventListener("keydown", (e) => { if(e.key === " " || e.key === "Enter"){ e.preventDefault(); toggleSound(); } });
+
+/* 街リセット（2段階確認） */
+let resetArm = null;
+function disarmReset(){
+  clearTimeout(resetArm); resetArm = null;
+  const b = $("resetCity");
+  b.classList.remove("arm"); b.textContent = "街を更地に戻す";
+}
+$("resetCity").addEventListener("click", () => {
+  const b = $("resetCity");
+  if(!resetArm){
+    b.classList.add("arm"); b.textContent = "本当に更地へ？ もう一度押すと消えます";
+    resetArm = setTimeout(disarmReset, 4000);
+    return;
+  }
+  disarmReset();
+  store.city = []; store.stats = { byDay: {}, total: 0 };
+  anims.clear(); save(); render(); draw(); closeSheet();
+  toast("更地に戻しました。また育てましょう");
+});
+
+/* キーボード */
+document.addEventListener("keydown", (e) => {
+  if(e.key === "Escape"){ closeSheet(); return; }
+  if(e.key === " " && !e.repeat){
+    const tag = document.activeElement && document.activeElement.tagName;
+    if(tag === "BUTTON" || sheet.classList.contains("open")) return;  // ボタンfocus時は既定動作に任せる
+    e.preventDefault();
+    T.running ? pause() : start();
+  }
+});
+
+/* テーマ・リサイズ追従 */
+window.addEventListener("resize", resize);
+window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => draw());
+// 日付跨ぎ・スリープ復帰で統計と描画を追いつかせる
+document.addEventListener("visibilitychange", () => { if(!document.hidden){ render(); draw(); } });
+
+/* ---------- 起動 ---------- */
+// 検証用フック（devモード時のみ）: ヘッドレステストから完了イベントを直接叩く
+if(DEV) window.__hako = {
+  start, pause,
+  complete: () => complete(Date.now()),
+  state: () => ({ mode: T.mode, running: T.running, remainMs: T.remainMs }),
+  store
+};
+restoreTimer();
+if(!T.running) T.remainMs = Math.min(T.remainMs, durMs(T.mode)) || durMs(T.mode);
+resize();
+renderSettings();
+render();
+ensureTick();
+
+})();
+</script>
+</body>
+</html>
