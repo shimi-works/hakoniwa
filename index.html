@@ -59,6 +59,13 @@
   .dots{display:flex;gap:5px}
   .dots i{width:7px;height:7px;border-radius:50%;background:var(--chip);border:1px solid var(--line)}
   .dots i.on{background:var(--accent);border-color:transparent}
+  .tag-row{margin-top:8px}
+  #tagInput{width:100%;border:1px solid var(--line);background:var(--card2);color:var(--fg);
+    border-radius:10px;padding:7px 11px;font-size:12.5px;font-family:var(--jp);outline:none;
+    transition:border-color .15s ease}
+  #tagInput::placeholder{color:var(--muted);opacity:.8}
+  #tagInput:focus{border-color:var(--accent)}
+  #tagInput:disabled{opacity:.65}
   .time-row{display:flex;align-items:center;gap:14px;margin-top:6px}
   #clock{font-size:54px;font-weight:800;letter-spacing:.02em;font-variant-numeric:tabular-nums;line-height:1;flex:1}
   .ctrl{display:flex;align-items:center;gap:8px}
@@ -98,6 +105,14 @@
     display:flex;align-items:center;gap:8px;pointer-events:none}
   #toast.show{opacity:1;transform:translate(-50%,0)}
   #toast .ic{width:15px;height:15px;color:var(--accent2)}
+
+  /* 建物ツールチップ */
+  #tip{position:fixed;z-index:7;background:var(--card);border:1px solid var(--line);border-radius:10px;
+    padding:7px 12px;font-size:12px;box-shadow:var(--shadow);pointer-events:none;opacity:0;
+    transition:opacity .15s ease;line-height:1.6;max-width:230px}
+  #tip.show{opacity:1}
+  #tip b{font-size:12.5px}
+  #tip .sub{color:var(--muted);font-size:11.5px}
 
   /* 設定シート */
   #overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9;opacity:0;pointer-events:none;
@@ -175,11 +190,16 @@
 </div>
 
 <div id="toast"><svg class="ic"><use href="#ic-check"/></svg><span id="toastMsg"></span></div>
+<div id="tip" role="tooltip"></div>
 
 <div id="panel">
   <div class="mode-row">
     <div class="mode" id="modeLabel"><b>集中</b></div>
     <div class="dots" id="dots" title="4本で1セット。4本目は特別な建物"><i></i><i></i><i></i><i></i></div>
+  </div>
+  <div class="tag-row">
+    <input id="tagInput" list="tagList" maxlength="20" placeholder="いまから何をやる？（任意 ― 街の地区になります）" autocomplete="off">
+    <datalist id="tagList"></datalist>
   </div>
   <div class="time-row">
     <div id="clock">25:00</div>
@@ -239,8 +259,9 @@ const FOCUS_RANGE = [5, 90], BREAK_RANGE = [1, 30];
 
 /* ---------- 状態 ---------- */
 const defaults = () => ({
-  city: [],                                      // {k:種別, s:シード, d:"YYYY-MM-DD"}
+  city: [],                                      // {k:種別, s:シード, d:"YYYY-MM-DD", t:タグ}
   stats: { byDay: {}, total: 0 },
+  lastTag: "",                                   // 直近の集中タグ（休憩の木はここに生える）
   timer: null,
   settings: { focusMin: 25, breakMin: 5, sound: true }
 });
@@ -253,15 +274,16 @@ function load(){
     const d = defaults(), s = JSON.parse(raw);
     // 欠けたキーは既定値で補う（将来のスキーマ追加に耐える）
     return {
-      city: Array.isArray(s.city) ? s.city : d.city,
+      city: Array.isArray(s.city) ? s.city : d.city,   // 旧データはtなし→未分類地区として扱う
       stats: Object.assign(d.stats, s.stats),
+      lastTag: typeof s.lastTag === "string" ? s.lastTag : "",
       timer: s.timer || null,
       settings: Object.assign(d.settings, s.settings)
     };
   }catch(e){ return defaults(); }
 }
 function save(){
-  store.timer = { mode: T.mode, running: T.running, endAt: T.endAt, remainMs: T.remainMs };
+  store.timer = { mode: T.mode, running: T.running, endAt: T.endAt, remainMs: T.remainMs, tag: T.tag };
   try{ localStorage.setItem(LS_KEY, JSON.stringify(store)); }catch(e){ /* プライベートモード等では保存なしで動く */ }
 }
 
@@ -275,14 +297,17 @@ const durMs = (mode) => {
   if(DEV) return mode === "focus" ? 6000 : 3000;
   return (mode === "focus" ? store.settings.focusMin : store.settings.breakMin) * 60000;
 };
-const T = { mode: "focus", running: false, endAt: null, remainMs: durMs("focus") };
+const T = { mode: "focus", running: false, endAt: null, remainMs: durMs("focus"), tag: "" };
 let tickId = null;
+
+const normTag = (v) => (v || "").trim().slice(0, 20);
 
 function start(){
   if(T.running) return;
+  if(T.mode === "focus") T.tag = normTag(document.getElementById("tagInput").value);
   T.endAt = Date.now() + T.remainMs;
   T.running = true;
-  ensureTick(); unlockAudio(); save(); render();
+  hideTip(); ensureTick(); unlockAudio(); save(); render();
 }
 function pause(){
   if(!T.running) return;
@@ -304,7 +329,7 @@ function ensureTick(){
 }
 function complete(at){
   if(T.mode === "focus"){
-    awardBuilding(at);
+    awardBuilding(at, T.tag);
     T.mode = "break"; T.remainMs = durMs("break");
     T.endAt = at + T.remainMs; T.running = true;   // 休憩は自動で始まる
     chime("focus");
@@ -327,6 +352,7 @@ function restoreTimer(){
   const t = store.timer;
   if(!t) return;
   T.mode = (t.mode === "break") ? "break" : "focus";
+  T.tag = normTag(t.tag);
   T.remainMs = (typeof t.remainMs === "number") ? t.remainMs : durMs(T.mode);
   T.running = !!t.running; T.endAt = t.endAt || null;
   if(T.running && T.endAt){
@@ -339,10 +365,11 @@ function restoreTimer(){
 }
 
 /* ---------- 街（報酬付与） ---------- */
-function awardBuilding(at){
+function awardBuilding(at, tag){
   const day = todayKey(at);
   store.stats.byDay[day] = (store.stats.byDay[day] || 0) + 1;
   store.stats.total++;
+  store.lastTag = tag || "";
   const nth = store.stats.total;
   let kind;
   if(nth % SET_SIZE === 0) kind = "tower";          // セット完走のご褒美
@@ -350,12 +377,14 @@ function awardBuilding(at){
     const r = Math.random();
     kind = r < .45 ? "house" : r < .75 ? "shop" : "office";
   }
-  store.city.push({ k: kind, s: (Math.random()*1e9)|0, d: day });
+  store.city.push({ k: kind, s: (Math.random()*1e9)|0, d: day, t: tag || "" });
   spawnAnim(store.city.length - 1);
-  toast(kind === "tower" ? "1セット完走。タワーが建ちました" : "おつかれさまです。1軒建ちました");
+  refreshTagList();
+  const where = tag ? "「" + tag + "」地区に" : "";
+  toast(kind === "tower" ? "1セット完走。" + where + "タワーが建ちました" : "おつかれさまです。" + where + "1軒建ちました");
 }
 function awardTree(at){
-  store.city.push({ k: "tree", s: (Math.random()*1e9)|0, d: todayKey(at) });
+  store.city.push({ k: "tree", s: (Math.random()*1e9)|0, d: todayKey(at), t: store.lastTag || "" });
   spawnAnim(store.city.length - 1);
   toast("休憩も完走。木が生えました");
 }
@@ -366,6 +395,44 @@ function streak(){
   let n = 0;
   while(byDay[todayKey(d)]){ n++; d.setDate(d.getDate() - 1); }
   return n;
+}
+
+/* ---------- 地区レイアウト（タグ→クラスタ） ---------- */
+// 座標は保存しない＝毎回の射影。タグ登場順にクラスタ(地区)を確保し、
+// クラスタ中心を粗いスパイラルに、地区内の建物を細かいスパイラルに置く。
+const DISTRICT_HUES = [212, 152, 38, 268, 16, 330];
+function tagHue(key){
+  let h = 0;
+  for(let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
+  return DISTRICT_HUES[Math.abs(h) % DISTRICT_HUES.length];
+}
+function clusterRadius(n){
+  // n個をミニスパイラルに置いたときのChebyshev半径+余白1
+  return Math.max(1, Math.ceil((Math.sqrt(n) - 1) / 2) + 1);
+}
+function cityLayout(){
+  const clusters = [], byKey = new Map(), within = [];
+  for(const e of store.city){
+    const key = e.t || "";
+    let c = byKey.get(key);
+    if(!c){
+      c = { key, idx: clusters.length, n: 0, hue: key ? tagHue(key) : null };
+      byKey.set(key, c); clusters.push(c);
+    }
+    within.push({ c, j: c.n++ });
+  }
+  let maxR = 1;
+  for(const c of clusters) maxR = Math.max(maxR, clusterRadius(c.n));
+  const pitch = 2 * maxR + 3;                      // 地区間は必ず緑地で隔てる
+  for(const c of clusters){
+    const sc = spiralCell(c.idx);
+    c.cx = sc.x * pitch; c.cy = sc.y * pitch; c.r = clusterRadius(c.n);
+  }
+  const cells = within.map(w => {
+    const m = spiralCell(w.j);
+    return { x: w.c.cx + m.x, y: w.c.cy + m.y };
+  });
+  return { cells, clusters };
 }
 
 /* ---------- スパイラル配置 ---------- */
@@ -433,50 +500,71 @@ function poly(pts){
   ctx.closePath();
 }
 
+let hitList = [];   // クリック判定用（描画順=奥→手前で積む）
+
 function draw(now){
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, CW, CH);
   const light = isLight();
-  const n = store.city.length;
+  const L = cityLayout();
+  hitList = [];
 
-  // 使用済みセル範囲から地面サイズとカメラを決める
-  let r = 1;
-  for(let i = 0; i < n; i++){
-    const c = spiralCell(i);
-    r = Math.max(r, Math.abs(c.x), Math.abs(c.y));
+  // 全地区を含む矩形から地面範囲とカメラを決める
+  let minX = -1, maxX = 1, minY = -1, maxY = 1;
+  for(const c of L.clusters){
+    minX = Math.min(minX, c.cx - c.r - 1); maxX = Math.max(maxX, c.cx + c.r + 1);
+    minY = Math.min(minY, c.cy - c.r - 1); maxY = Math.max(maxY, c.cy + c.r + 1);
   }
-  r += 1; // 余白リング
-  const needW = (2*r + 2.5) * TILE_W, needH = (2*r + 2.5) * TILE_H + 160;
-  const k = Math.max(.35, Math.min(1.15, Math.min(CW / needW, (CH - 120) / needH)));
-  const cam = { x: CW / 2, y: CH / 2 - 40 * k, k };
+  const span = (maxX - minX) + (maxY - minY) + 2;
+  const fitH = Math.max(220, CH - 300);            // 下部のタイマーパネルと上部ヘッダーを避けて収める
+  const needW = (span + 1.5) * TILE_W / 2, needH = (span + 1.5) * TILE_H / 2 + 160;
+  const k = Math.max(.3, Math.min(1.15, Math.min(CW / needW, fitH / needH)));
+  const cgx = (minX + maxX) / 2, cgy = (minY + maxY) / 2;
+  const cam = {
+    x: CW / 2 - (cgx - cgy) * (TILE_W / 2) * k,
+    y: (CH - 170) / 2 - (cgx + cgy) * (TILE_H / 2) * k,
+    k
+  };
 
-  // 地面プレート（Chebyshev正方形をタイルで敷く）
   const hw = TILE_W / 2 * k, hh = TILE_H / 2 * k;
-  // プレートの縁（厚みのある島に見せる土の断面）
-  const S = isoPt(r + .5, r + .5, cam), E = isoPt(r + .5, -r - .5, cam), W2 = isoPt(-r - .5, r + .5, cam);
+  // 地区ごとに独立した島を描く（知識の地図＝アーキペラゴ）。奥の島から
+  const isles = L.clusters.slice().sort((a, b) => (a.cx + a.cy) - (b.cx + b.cy));
+  if(isles.length === 0) isles.push({ key: "", hue: null, cx: 0, cy: 0, r: 1 });
   const depth = 14 * k;
-  poly([{x:W2.x, y:W2.y}, {x:S.x, y:S.y}, {x:S.x, y:S.y + depth}, {x:W2.x, y:W2.y + depth}]);
-  ctx.fillStyle = light ? hsl(32, 24, 62) : hsl(220, 16, 10); ctx.fill();
-  poly([{x:S.x, y:S.y}, {x:E.x, y:E.y}, {x:E.x, y:E.y + depth}, {x:S.x, y:S.y + depth}]);
-  ctx.fillStyle = light ? hsl(32, 26, 54) : hsl(220, 18, 7); ctx.fill();
-
-  for(let gy = -r; gy <= r; gy++){
-    for(let gx = -r; gx <= r; gx++){
-      const c = isoPt(gx, gy, cam);
-      const rr = mulberry32(gx * 73856093 ^ gy * 19349663)();
-      const l0 = light ? 76 + rr * 5 : 15 + rr * 3.5;
-      diamond(c, hw, hh);
-      ctx.fillStyle = light ? hsl(95, 26, l0) : hsl(150, 15, l0);
-      ctx.fill();
-      ctx.strokeStyle = light ? "rgba(90,70,40,.08)" : "rgba(255,255,255,.045)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
+  for(const c of isles){
+    const r = c.r;
+    // 土の断面（島の厚み）
+    const S = isoPt(c.cx + r + .5, c.cy + r + .5, cam), E = isoPt(c.cx + r + .5, c.cy - r - .5, cam), W2 = isoPt(c.cx - r - .5, c.cy + r + .5, cam);
+    poly([{x:W2.x, y:W2.y}, {x:S.x, y:S.y}, {x:S.x, y:S.y + depth}, {x:W2.x, y:W2.y + depth}]);
+    ctx.fillStyle = light ? hsl(32, 24, 62) : hsl(220, 16, 10); ctx.fill();
+    poly([{x:S.x, y:S.y}, {x:E.x, y:E.y}, {x:E.x, y:E.y + depth}, {x:S.x, y:S.y + depth}]);
+    ctx.fillStyle = light ? hsl(32, 26, 54) : hsl(220, 18, 7); ctx.fill();
+    // 芝タイル（タグ地区はその色相へほんのり寄せる）
+    for(let gy = c.cy - r; gy <= c.cy + r; gy++){
+      for(let gx = c.cx - r; gx <= c.cx + r; gx++){
+        const p = isoPt(gx, gy, cam);
+        const rr = mulberry32(gx * 73856093 ^ gy * 19349663)();
+        const l0 = light ? 76 + rr * 5 : 15 + rr * 3.5;
+        diamond(p, hw, hh);
+        ctx.fillStyle = light ? hsl(95, 26, l0) : hsl(150, 15, l0);
+        ctx.fill();
+        if(c.hue != null){
+          ctx.fillStyle = hsl(c.hue, light ? 30 : 35, light ? 60 : 45, .09);
+          ctx.fill();
+        }
+        ctx.strokeStyle = light ? "rgba(90,70,40,.08)" : "rgba(255,255,255,.045)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
     }
   }
 
   // 建物: 奥(x+y小)から手前へ
   const order = [];
-  for(let i = 0; i < n; i++){ const c = spiralCell(i); order.push({ i, c, depth: c.x + c.y }); }
+  for(let i = 0; i < store.city.length; i++){
+    const c = L.cells[i];
+    order.push({ i, c, depth: c.x + c.y });
+  }
   order.sort((a, b) => a.depth - b.depth || a.c.x - b.c.x);
 
   let animating = false;
@@ -488,7 +576,19 @@ function draw(now){
       if(t >= 1) anims.delete(o.i);
       else { sc = Math.max(.02, easeOutBack(t)); animating = true; }
     }
-    drawEntity(store.city[o.i], o.c, cam, sc, light);
+    const e = store.city[o.i];
+    const hue = e.t ? tagHue(e.t) : null;
+    drawEntity(e, o.c, cam, sc, light, hue, o.i);
+  }
+
+  // 地区ラベル（島の手前側の角に沿える）
+  ctx.font = "600 12px " + getComputedStyle(document.body).fontFamily;
+  ctx.textAlign = "center";
+  for(const c of L.clusters){
+    if(!c.key) continue;
+    const p = isoPt(c.cx, c.cy + c.r + .9, cam);
+    ctx.fillStyle = light ? "rgba(60,50,35,.7)" : "rgba(234,240,247,.6)";
+    ctx.fillText(c.key, p.x, p.y + 4);
   }
 
   if(animating && !rafId){
@@ -501,15 +601,20 @@ function spawnAnim(idx){
   draw();
 }
 
-function drawEntity(e, cell, cam, sc, light){
+function drawEntity(e, cell, cam, sc, light, dHue, idx){
   const c = isoPt(cell.x, cell.y, cam);
   const rnd = mulberry32(e.s);
   const k = cam.k;
-  if(e.k === "tree") return drawTree(c, k, sc, rnd, light);
+  if(e.k === "tree"){
+    hitList.push({ i: idx, x: c.x, hw: 12 * k, y0: c.y - 40 * k, y1: c.y + 6 * k });
+    return drawTree(c, k, sc, rnd, light);
+  }
 
   const f = .74;                                   // タイルに対する建物の占有率
   const hw = TILE_W / 2 * f * k, hh = TILE_H / 2 * f * k;
-  const wall = WALL_HUES[(rnd() * WALL_HUES.length) | 0];
+  // 地区（タグ）の色相に寄せる。4割は無彩色を混ぜて単調にしない
+  let wall = WALL_HUES[(rnd() * WALL_HUES.length) | 0];
+  if(dHue != null && rnd() < .6) wall = { h: dHue, s: 24 };
   const dl = light ? 8 : 0;                        // ライトテーマは全体的に明るく
   let ht;                                          // 建物高さ(px, スケール前)
   if(e.k === "house") ht = 22 + rnd() * 8;
@@ -521,6 +626,7 @@ function drawEntity(e, cell, cam, sc, light){
   const gN = {x: c.x, y: c.y - hh}, gE = {x: c.x + hw, y: c.y}, gS = {x: c.x, y: c.y + hh}, gW = {x: c.x - hw, y: c.y};
   const up = (p) => ({x: p.x, y: p.y - ht});
   const tN = up(gN), tE = up(gE), tS = up(gS), tW = up(gW);
+  hitList.push({ i: idx, x: c.x, hw, y0: c.y - ht - hh - 16 * k, y1: c.y + hh });
 
   // 落ち影
   diamond({x: c.x, y: c.y}, hw * 1.18, hh * 1.18);
@@ -651,6 +757,10 @@ function render(){
   modeEl.classList.toggle("break", T.mode === "break");
   startIcon.setAttribute("href", T.running ? "#ic-pause" : "#ic-play");
   $("skipBtn").style.display = T.mode === "break" ? "block" : "none";
+  const lockTag = T.running && T.mode === "focus";
+  const ti = $("tagInput");
+  if(lockTag && !ti.disabled) ti.value = T.tag;   // 集中中は「いま何をやっているか」を固定表示
+  ti.disabled = lockTag;
 
   const today = store.stats.byDay[todayKey()] || 0;
   $("stToday").textContent = today;
@@ -669,6 +779,47 @@ function toast(msg){
 $("startBtn").addEventListener("click", () => T.running ? pause() : start());
 $("resetBtn").addEventListener("click", resetTimer);
 $("skipBtn").addEventListener("click", skipBreak);
+
+/* タグ入力 */
+const tagInput = $("tagInput");
+function refreshTagList(){
+  const seen = new Set();
+  const opts = [];
+  for(let i = store.city.length - 1; i >= 0 && opts.length < 8; i--){
+    const t = store.city[i].t;
+    if(t && !seen.has(t)){ seen.add(t); opts.push(t); }
+  }
+  $("tagList").innerHTML = opts.map(t => '<option value="' + t.replace(/"/g, "&quot;") + '">').join("");
+}
+tagInput.addEventListener("keydown", (e) => {
+  if(e.key === "Enter" && !T.running){ e.preventDefault(); tagInput.blur(); start(); }
+});
+
+/* 建物ツールチップ（この1軒がいつ・何の集中だったか） */
+const KIND_NAMES = { house: "家", shop: "商店", office: "オフィス", tower: "タワー", tree: "木" };
+const tip = $("tip");
+function hideTip(){ tip.classList.remove("show"); }
+function fmtDay(d){
+  const p = (d || "").split("-");
+  return p.length === 3 ? p[0] + "/" + (+p[1]) + "/" + (+p[2]) : d;
+}
+canvas.addEventListener("click", (ev) => {
+  const mx = ev.clientX, my = ev.clientY;
+  for(let i = hitList.length - 1; i >= 0; i--){
+    const h = hitList[i];
+    if(Math.abs(mx - h.x) <= h.hw && my >= h.y0 && my <= h.y1){
+      const e = store.city[h.i];
+      tip.innerHTML = "<b>" + (e.t ? e.t.replace(/</g, "&lt;") : "未分類") + "</b> の" + KIND_NAMES[e.k]
+        + '<br><span class="sub">' + fmtDay(e.d) + (e.k === "tree" ? " ・ 休憩まで完走" : " ・ 集中1本") + "</span>";
+      const tx = mx + 14 + 240 > CW ? mx - 250 : mx + 14;
+      tip.style.left = Math.max(8, tx) + "px";
+      tip.style.top = Math.max(8, my - 14) + "px";
+      tip.classList.add("show");
+      return;
+    }
+  }
+  hideTip();
+});
 
 /* 設定シート */
 const sheet = $("sheet"), overlay = $("overlay");
@@ -725,10 +876,10 @@ $("resetCity").addEventListener("click", () => {
 
 /* キーボード */
 document.addEventListener("keydown", (e) => {
-  if(e.key === "Escape"){ closeSheet(); return; }
+  if(e.key === "Escape"){ closeSheet(); hideTip(); return; }
   if(e.key === " " && !e.repeat){
     const tag = document.activeElement && document.activeElement.tagName;
-    if(tag === "BUTTON" || sheet.classList.contains("open")) return;  // ボタンfocus時は既定動作に任せる
+    if(tag === "BUTTON" || tag === "INPUT" || sheet.classList.contains("open")) return;  // 入力・ボタンfocus時は既定動作に任せる
     e.preventDefault();
     T.running ? pause() : start();
   }
@@ -745,11 +896,15 @@ document.addEventListener("visibilitychange", () => { if(!document.hidden){ rend
 if(DEV) window.__hako = {
   start, pause,
   complete: () => complete(Date.now()),
-  state: () => ({ mode: T.mode, running: T.running, remainMs: T.remainMs }),
+  state: () => ({ mode: T.mode, running: T.running, remainMs: T.remainMs, tag: T.tag }),
+  layout: () => cityLayout(),
+  hits: () => hitList,
   store
 };
 restoreTimer();
 if(!T.running) T.remainMs = Math.min(T.remainMs, durMs(T.mode)) || durMs(T.mode);
+if(T.tag) $("tagInput").value = T.tag;
+refreshTagList();
 resize();
 renderSettings();
 render();
